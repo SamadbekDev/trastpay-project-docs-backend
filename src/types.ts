@@ -25,6 +25,18 @@ export interface ApiSpecEntry {
   updatedAt: string;
 }
 
+export interface DiagramEntry {
+  id: string;
+  name: string;
+  description?: string;
+  mermaidCode: string;
+  nodePositions: Record<string, { x: number; y: number; width?: number; height?: number }>;
+  nodeMetadata: Record<string, { note?: string; color?: string }>;
+  edgeMetadata: Record<string, { note?: string; color?: string; label?: string }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Microservice {
   id: string;
   slug: string;
@@ -38,6 +50,7 @@ export interface Microservice {
   docs: DocPage[];
   openApiYaml: string;
   openApiSpecs?: ApiSpecEntry[];
+  diagrams?: DiagramEntry[];
   changelog: ChangelogEntry[];
 }
 

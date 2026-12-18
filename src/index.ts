@@ -2,12 +2,14 @@ import cors from 'cors';
 import crypto from 'node:crypto';
 import express, { NextFunction, Request, RequestHandler, Response } from 'express';
 import { mutateDb, readDb } from './db.js';
-import { ChangelogEntry, DatabaseSchema, DocPage, Microservice, Project } from './types.js';
+import { ChangelogEntry, DatabaseSchema, DiagramEntry, DocPage, Microservice, Project } from './types.js';
 import {
   assertUniqueIds,
   HttpError,
   optColor,
   optContent,
+  optId,
+  sanitizeDiagramFields,
   optStatus,
   optStr,
   optStrArray,
@@ -231,6 +233,7 @@ function sanitizeServiceInput(raw: any): Microservice {
     docs,
     openApiYaml: openApiSpecs[0]?.yaml || '',
     openApiSpecs,
+    diagrams: [],
     changelog: sanitizeArray(raw.changelog, 'changelog', sanitizeChangelog),
   };
 }
@@ -411,6 +414,106 @@ app.delete(
       if (idx === -1) throw new HttpError(404, 'Hujjat sahifasi topilmadi');
       const [removed] = svc.docs.splice(idx, 1);
       recordChangelog(svc, 'patch', `Hujjat sahifasi o‘chirildi: "${removed.title}"`);
+      return svc;
+    });
+    res.json({ service });
+  })
+);
+
+/* ---------- diagrams ---------- */
+
+const diagramsOf = (svc: Microservice): DiagramEntry[] => {
+  if (!Array.isArray(svc.diagrams)) svc.diagrams = [];
+  return svc.diagrams;
+};
+
+function assertUniqueDiagramName(svc: Microservice, name: string, excludeId?: string) {
+  const lower = name.toLowerCase();
+  if (diagramsOf(svc).some((d) => d.name.toLowerCase() === lower && d.id !== excludeId)) {
+    throw new HttpError(409, `"${name}" nomli diagramma allaqachon mavjud`);
+  }
+}
+
+app.get(
+  '/api/projects/:projectId/services/:serviceId/diagrams',
+  handle(async (req, res) => {
+    const db = await readDb();
+    res.json({ diagrams: diagramsOf(findService(db, req.params.projectId, req.params.serviceId)) });
+  })
+);
+
+app.get(
+  '/api/projects/:projectId/services/:serviceId/diagrams/:diagramId',
+  handle(async (req, res) => {
+    const db = await readDb();
+    const svc = findService(db, req.params.projectId, req.params.serviceId);
+    const diagram = diagramsOf(svc).find((d) => d.id === req.params.diagramId);
+    if (!diagram) throw new HttpError(404, 'Diagramma topilmadi');
+    res.json({ diagram });
+  })
+);
+
+app.post(
+  '/api/projects/:projectId/services/:serviceId/diagrams',
+  handle(async (req, res) => {
+    const fields = sanitizeDiagramFields(req.body, false);
+    const requestedId = optId(req.body?.id);
+    const result = await mutateDb((db) => {
+      const svc = findService(db, req.params.projectId, req.params.serviceId);
+      const list = diagramsOf(svc);
+      assertUniqueDiagramName(svc, fields.name!);
+      let id = requestedId || `diagram-${Date.now().toString(36)}`;
+      if (list.some((d) => d.id === id)) id = `${id}-${crypto.randomBytes(3).toString('hex')}`;
+      const now = new Date().toISOString();
+      const diagram: DiagramEntry = {
+        id,
+        name: fields.name!,
+        description: fields.description || undefined,
+        mermaidCode: fields.mermaidCode!,
+        nodePositions: fields.nodePositions || {},
+        nodeMetadata: fields.nodeMetadata || {},
+        edgeMetadata: fields.edgeMetadata || {},
+        createdAt: now,
+        updatedAt: now,
+      };
+      list.push(diagram);
+      recordChangelog(svc, 'minor', `Yangi diagramma qo‘shildi: "${diagram.name}"`);
+      return { diagram, service: svc };
+    });
+    res.status(201).json(result);
+  })
+);
+
+app.patch(
+  '/api/projects/:projectId/services/:serviceId/diagrams/:diagramId',
+  handle(async (req, res) => {
+    const fields = sanitizeDiagramFields(req.body, true);
+    const result = await mutateDb((db) => {
+      const svc = findService(db, req.params.projectId, req.params.serviceId);
+      const target = diagramsOf(svc).find((d) => d.id === req.params.diagramId);
+      if (!target) throw new HttpError(404, 'Diagramma topilmadi');
+      if (fields.name) assertUniqueDiagramName(svc, fields.name, target.id);
+      for (const [k, v] of Object.entries(fields)) {
+        if (v !== undefined) (target as any)[k] = v;
+      }
+      target.updatedAt = new Date().toISOString();
+      recordChangelog(svc, 'patch', `Diagramma yangilandi: "${target.name}"`);
+      return { diagram: target, service: svc };
+    });
+    res.json(result);
+  })
+);
+
+app.delete(
+  '/api/projects/:projectId/services/:serviceId/diagrams/:diagramId',
+  handle(async (req, res) => {
+    const service = await mutateDb((db) => {
+      const svc = findService(db, req.params.projectId, req.params.serviceId);
+      const list = diagramsOf(svc);
+      const idx = list.findIndex((d) => d.id === req.params.diagramId);
+      if (idx === -1) throw new HttpError(404, 'Diagramma topilmadi');
+      const [removed] = list.splice(idx, 1);
+      recordChangelog(svc, 'patch', `Diagramma o‘chirildi: "${removed.name}"`);
       return svc;
     });
     res.json({ service });

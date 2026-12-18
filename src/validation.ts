@@ -112,6 +112,67 @@ export function sanitizeSpec(raw: any): ApiSpecEntry {
   };
 }
 
+const MAX_MAP_KEYS = 2_000;
+
+function finiteNum(value: unknown, field: string): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new HttpError(400, `"${field}" son bo‘lishi kerak`);
+  return Math.round(value);
+}
+
+function optMap<T>(value: unknown, field: string, fn: (raw: any, key: string) => T): Record<string, T> | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, `"${field}" obyekt bo‘lishi kerak`);
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length > MAX_MAP_KEYS) throw new HttpError(400, `"${field}" juda katta`);
+  const out: Record<string, T> = Object.create(null);
+  for (const [key, raw] of entries) {
+    if (key.length > MAX_SHORT || key === '__proto__') throw new HttpError(400, `"${field}" kaliti noto‘g‘ri`);
+    if (!raw || typeof raw !== 'object') throw new HttpError(400, `"${field}.${key}" obyekt bo‘lishi kerak`);
+    out[key] = fn(raw, key);
+  }
+  return { ...out };
+}
+
+const sanitizeMeta = (raw: any, f: string) => {
+  const meta: { note?: string; color?: string; label?: string } = {};
+  const note = optStr(raw.note, `${f}.note`, MAX_TEXT);
+  const color = optStr(raw.color, `${f}.color`, 40);
+  const label = optStr(raw.label, `${f}.label`);
+  if (note) meta.note = note;
+  if (color) meta.color = color;
+  if (label) meta.label = label;
+  return meta;
+};
+
+/** Diagram fields; with `partial` missing fields stay undefined (PATCH). */
+export function sanitizeDiagramFields(raw: any, partial: boolean) {
+  const body = raw ?? {};
+  const mermaidCode = optStr(body.mermaidCode, 'mermaidCode', MAX_CONTENT);
+  if (!partial && (mermaidCode === undefined || !mermaidCode.trim())) throw new HttpError(400, '"mermaidCode" majburiy');
+  return {
+    name: body.name !== undefined || !partial ? reqStr(body.name, 'name') : undefined,
+    description: optText(body.description, 'description'),
+    mermaidCode,
+    nodePositions: optMap(body.nodePositions, 'nodePositions', (p, k) => {
+      const pos: { x: number; y: number; width?: number; height?: number } = {
+        x: finiteNum(p.x, `nodePositions.${k}.x`) ?? 0,
+        y: finiteNum(p.y, `nodePositions.${k}.y`) ?? 0,
+      };
+      const w = finiteNum(p.width, `nodePositions.${k}.width`);
+      const h = finiteNum(p.height, `nodePositions.${k}.height`);
+      if (w !== undefined) pos.width = w;
+      if (h !== undefined) pos.height = h;
+      return pos;
+    }),
+    nodeMetadata: optMap(body.nodeMetadata, 'nodeMetadata', (m, k) => {
+      const { note, color } = sanitizeMeta(m, `nodeMetadata.${k}`);
+      return { ...(note ? { note } : {}), ...(color ? { color } : {}) };
+    }),
+    edgeMetadata: optMap(body.edgeMetadata, 'edgeMetadata', (m, k) => sanitizeMeta(m, `edgeMetadata.${k}`)),
+  };
+}
+
 export function sanitizeChangelog(raw: any): ChangelogEntry {
   const type = CHANGE_TYPES.includes(raw?.type) ? raw.type : 'minor';
   return {

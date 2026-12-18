@@ -30,6 +30,8 @@ npm run dev      # http://127.0.0.1:4000
 | PATCH / DELETE | `/api/projects/:projectId/services/:serviceId/specs/:specId` |
 | POST | `/api/projects/:projectId/services/:serviceId/docs` |
 | PATCH / DELETE | `/api/projects/:projectId/services/:serviceId/docs/:docId` |
+| GET / POST | `/api/projects/:projectId/services/:serviceId/diagrams` |
+| GET / PATCH / DELETE | `/api/projects/:projectId/services/:serviceId/diagrams/:diagramId` |
 
 Xatolar har doim JSON: `{ "error": "..." }`. Changelog yozuvlari o‘zgarishlarda avtomatik qo‘shiladi.
 `db.json` buzilgan bo‘lsa, u o‘chirilmaydi — `db.json.corrupt-<vaqt>` nomi bilan nusxalanadi.
